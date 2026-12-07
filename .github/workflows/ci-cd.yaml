@@ -3,11 +3,15 @@ name: Deploy to AWS
 on:
   push:
     branches:
-      - main # Make sure this matches the branch in your IAM trust policy
+      - main
 
 permissions:
   id-token: write
   contents: read
+
+env:
+  AWS_REGION: ap-south-1
+  ECR_REPO: demo_nginx
 
 jobs:
   deploy:
@@ -19,8 +23,22 @@ jobs:
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{  secrets.AWS_ARN  }}
-          aws-region: ap-south-1
+          role-to-assume: ${{ secrets.AWS_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
 
-      - name: Verify AWS Identity
-        run: aws sts get-caller-identity
+      - name: Create ECR repo if missing
+        run: |
+          aws ecr describe-repositories --repository-names $ECR_REPO \
+          || aws ecr create-repository --repository-name $ECR_REPO
+
+      - name: Login to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push image
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPO }}
+        run: |
+          docker build -t $IMAGE:${{ github.sha }} -t $IMAGE:latest .
+          docker push $IMAGE:${{ github.sha }}
+          docker push $IMAGE:latest
